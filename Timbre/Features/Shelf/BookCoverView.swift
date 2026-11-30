@@ -24,6 +24,9 @@ struct BookCoverView: View {
   let book: Book
   var size: CGFloat
   var cornerRadius: CGFloat? = nil
+  /// 宽高比（width / height）。nil = 正方形（详情页 / 列表沿用旧行为）。
+  /// 书架网格传 4/3，与安卓 `GridBook` 的 `aspectRatio(4f / 3f)` 一致。
+  var aspect: CGFloat? = nil
 
   var body: some View {
     ZStack {
@@ -35,7 +38,7 @@ struct BookCoverView: View {
         placeholder
       }
     }
-    .frame(width: size, height: size)
+    .frame(width: size, height: aspect.map { size / $0 } ?? size)
     .clipShape(RoundedRectangle(cornerRadius: cornerRadius ?? size * 0.14, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: cornerRadius ?? size * 0.14, style: .continuous)

@@ -598,7 +598,11 @@ struct ShelfView: View {
 
   private var gridColumnCount: Int {
     let width = UIScreen.main.bounds.width - 16
-    return max(2, Int((width / 180).rounded()))
+    // 安卓 `gridColumnCount()` 是 width / 180dp 四舍五入、至少 2 列；
+    // 手机屏（>=360pt）上 2 列会让卡片明显比安卓大，这里至少给 3 列，
+    // 更宽的屏（iPad）继续按 180pt 递推。
+    let minimum = UIScreen.main.bounds.width >= 360 ? 3 : 2
+    return max(minimum, Int((width / 180).rounded()))
   }
 
   private var gridItemWidth: CGFloat {
@@ -863,11 +867,18 @@ struct GridBookCard: View {
   /// WebDAV 导入后章节时长解析中的提示（非 nil 时替代剩余时长显示）
   var progressNote: String? = nil
 
+  private var contentWidth: CGFloat { max(0, width - 24) }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      BookCoverView(book: book, size: width)
-        .frame(width: width, height: width * 3 / 4)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.large, style: .continuous))
+      // 封面宽度要扣掉卡片左右各 12pt 的内边距，否则会比网格单元格宽出 24pt，
+      // 卡片溢出、一屏只能看到很小一部分（安卓是单元格内 padding 后再画封面）。
+      BookCoverView(
+        book: book,
+        size: contentWidth,
+        cornerRadius: AppRadius.large,
+        aspect: 4.0 / 3.0
+      )
 
       Text(book.title)
         .font(AppFont.titleMedium())
@@ -896,6 +907,7 @@ struct GridBookCard: View {
     }
     .padding(.horizontal, 12)
     .padding(.top, 12)
+    .frame(width: width, alignment: .leading)
     .background(
       RoundedRectangle(cornerRadius: AppRadius.extraLarge, style: .continuous)
         .fill(AppColor.surfaceContainerLow)

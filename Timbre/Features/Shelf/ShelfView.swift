@@ -218,17 +218,16 @@ struct ShelfView: View {
           .transition(.opacity)
       }
     }
-    .overlay(alignment: .bottomLeading) {
+    .overlay(alignment: .bottom) {
       if settings.settings.discoverPageEnabled && !searchActive {
         discoverIsland
-          .padding(.leading, 16)
-          .padding(.bottom, 20)
+          .padding(.bottom, 8)
       }
     }
     .overlay(alignment: .bottom) {
       if discoverHintVisible && overviewPage == 0 && !searchActive {
         discoverHint
-          .padding(.bottom, 92)
+          .padding(.bottom, 60)
           .transition(.opacity)
       }
     }
@@ -395,29 +394,36 @@ struct ShelfView: View {
     }
   }
 
-  /// 底部左侧的翻页岛：显示要去的页面，点一下切过去（安卓 PagerIsland 的等价物）
+  /// 底部居中的分页指示器 —— 安卓 `PagerIsland` 的 1:1 复刻：
+  /// 两根 3pt 高的短横条，当前页 28pt、另一页 20pt，间距 10pt；
+  /// 闲置 55% 透明度、按下 100%，点击切换页面，不显示任何文字。
   private var discoverIsland: some View {
     Button {
       withAnimation(.easeInOut(duration: 0.25)) {
         overviewPage = overviewPage == 0 ? 1 : 0
       }
     } label: {
-      HStack(spacing: 6) {
-        Image(systemName: overviewPage == 0 ? "sparkles" : "books.vertical")
-          .font(.system(size: 14))
-        Text(overviewPage == 0 ? "发现" : "书架")
-          .font(AppFont.labelLarge())
-        Image(systemName: overviewPage == 0 ? "chevron.right" : "chevron.left")
-          .font(.system(size: 11, weight: .semibold))
+      HStack(spacing: 10) {
+        pagerBar(active: overviewPage == 0)
+        pagerBar(active: overviewPage == 1)
       }
-      .foregroundColor(AppColor.onSurface)
-      .padding(.horizontal, 14)
-      .frame(height: 36)
-      .background(AppColor.surfaceContainerHigh, in: Capsule())
-      .overlay(Capsule().strokeBorder(AppColor.outlineVariant.opacity(0.6), lineWidth: 1))
+      .frame(height: 44)
+      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(PagerIslandButtonStyle())
     .accessibilityLabel(overviewPage == 0 ? "打开发现页" : "回到书架")
+    .accessibilityAddTraits(.isButton)
+  }
+
+  private func pagerBar(active: Bool) -> some View {
+    Capsule()
+      .fill(
+        active
+          ? AppColor.primary.opacity(0.7)
+          : AppColor.onSurfaceVariant.opacity(0.25)
+      )
+      .frame(width: active ? 28 : 20, height: 3)
+      .animation(.easeInOut(duration: 0.2), value: active)
   }
 
   /// 一次性滑动提示：书架页左滑能看到发现页
@@ -749,6 +755,15 @@ enum SearchHistory {
 
   static func save(_ items: [String]) {
     UserDefaults.standard.set(items, forKey: key)
+  }
+}
+
+/// 分页指示器的按压反馈：闲置 55%，按下 100%（对齐安卓 PagerIsland）
+private struct PagerIslandButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .opacity(configuration.isPressed ? 1 : 0.55)
+      .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
   }
 }
 

@@ -24,6 +24,9 @@ struct ChapterSheet: View {
     var name: String
     /// 全局起始秒（前面所有章时长 + 本段章内起点）
     var start: Double
+    /// 起始时间是否可信。一旦前面出现时长未知的章节，后面的起点就是错的，
+    /// 显示 `--` 而不是 0:00（对齐安卓章节抽屉）
+    var startKnown: Bool = true
   }
 
   private var chapters: [Chapter] { player.currentBook?.chapters ?? [] }
@@ -35,7 +38,10 @@ struct ChapterSheet: View {
     var result: [ChapterUnit] = []
     var number = 0
     var startAcc: Double = 0
+    // 一旦遇到时长未知的章节，累计起点就不再有意义：这一章及其后都标成未知
+    var startKnown = true
     for (chapterIndex, chapter) in chapters.enumerated() {
+      if chapter.duration <= 0 { startKnown = false }
       for (markIndex, mark) in chapter.chapterMarks.enumerated() {
         result.append(
           ChapterUnit(
@@ -43,7 +49,8 @@ struct ChapterSheet: View {
             chapterIndex: chapterIndex,
             markIndex: markIndex,
             name: mark.name ?? chapter.title,
-            start: startAcc + mark.start
+            start: startAcc + mark.start,
+            startKnown: startKnown
           )
         )
         number += 1
@@ -229,7 +236,7 @@ struct ChapterSheet: View {
           .lineLimit(1)
           .padding(.leading, 16)
         Spacer(minLength: 16)
-        Text(Format.clockString(unit.start))
+        Text(unit.startKnown ? Format.clockString(unit.start) : "--")
           .font(AppFont.bodySmall())
           .foregroundColor(AppColor.onSurfaceVariant)
       }

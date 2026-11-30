@@ -217,8 +217,13 @@ final class PlaybackEngine: NSObject, ObservableObject {
   var unitStart: Double { currentMark?.start ?? 0 }
 
   /// 当前分段时长。单分段的章节就等于整章时长。
+  ///
+  /// 开区间分段（章节时长未知，例如 WebDAV 仅文件名导入）本身不知道长度：
+  /// 先返回播放器已报的整章时长（0 = 还没报），界面显示 `--`。
+  /// 真实时长由播放器观察者经 `ChapterDurationHeal` 回填到 chapter.duration。
   var unitDuration: Double {
     guard let mark = currentMark else { return duration }
+    if mark.isOpenEnded { return duration }
     return mark.duration > 0 ? mark.duration : duration
   }
 
@@ -1572,14 +1577,20 @@ final class PlaybackEngine: NSObject, ObservableObject {
   /// 结果是章节抽屉里每一集都显示 0:00、总时长也是空的。播到就记下来，
   /// 下次打开章节列表就是准确的。
   private func persistChapterDuration(_ seconds: Double) {
-    guard seconds > 1, let bookId, let index = library.index(of: bookId) else { return }
+    guard let bookId, let index = library.index(of: bookId) else { return }
     let chapters = library.books[index].chapters
     guard chapters.indices.contains(chapterIndex) else { return }
-    // 差不到 1 秒就别写盘了，免得每次起播都整库编码一次
-    guard abs(chapters[chapterIndex].duration - seconds) > 1 else { return }
-    library.books[index].chapters[chapterIndex].duration = seconds
+    // 写回策略抽在 ChapterDurationHeal：0 时长必回填，已知时长只在
+    // 「单分段整章」且差 ≥1 秒时校正（多分段章节的两个数不可比）
+    guard
+      let healed = ChapterDurationHeal.healedDuration(
+        chapter: chapters[chapterIndex],
+        playerDuration: seconds
+      )
+    else { return }
+    library.books[index].chapters[chapterIndex].duration = healed
     library.save(delay: 1)
-    DLog("player", "记录章节时长 \(Int(seconds))s 第\(chapterIndex + 1)集")
+    DLog("player", "记录章节时长 \(Int(healed))s 第\(chapterIndex + 1)集")
   }
 
   /// 预加载时探测到某一集的时长，写回书架。
@@ -1589,7 +1600,9 @@ final class PlaybackEngine: NSObject, ObservableObject {
   /// 在另一本书里同样存在 —— 按当前书定位就会把时长写到别人身上，且
   /// `mergeChapters` 会把非 0 时长保留下来，刷新列表也擦不掉。
   private func persistPreloadedDuration(bookId: String, chapterId: String, seconds: Double) {
-    guard seconds > 1, let index = library.index(of: bookId) else { return }
+    // isFinite 必须有：某些流的 item.duration 是 indefinite（inf/NaN），
+    // 写进 chapter.duration 会让 chapterMarks 的 Int(ms) 直接 trap
+    guard seconds.isFinite, seconds > 1, let index = library.index(of: bookId) else { return }
     guard
       let chapterIndex = library.books[index].chapters.firstIndex(where: { $0.id == chapterId })
     else { return }

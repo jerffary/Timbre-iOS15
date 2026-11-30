@@ -105,7 +105,8 @@ struct BookDetailView: View {
             .font(.caption)
             .foregroundColor(AppColor.textSecondary)
         }
-        Text(Format.humanDuration(book.totalDuration))
+        // 总时长未知（仅文件名导入的书）时显示 `--`，不能把"已知部分之和"当总时长
+        Text(book.hasUnknownDuration ? "--" : Format.humanDuration(book.totalDuration))
           .font(.caption)
           .foregroundColor(AppColor.textSecondary)
         Spacer(minLength: 0)

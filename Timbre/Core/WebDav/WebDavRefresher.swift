@@ -96,14 +96,18 @@ enum WebDavRefresher {
       let id = "\(book.id)#\(file.url)"
       return Chapter(
         id: id,
-        title: file.name,
+        // 与导入时保持同一套命名（仅文件名导入：去扩展名）
+        title: WebDavAudio.chapterTitle(file.name),
         remoteURL: file.url,
         duration: knownDurations[id] ?? 0
       )
     }
 
-    // 顺序和内容都没变就别写盘（save 会整本库编码一次）
-    guard chapters.map(\.id) != book.chapters.map(\.id) else { return false }
+    // 顺序和内容都没变就别写盘（save 会整本库编码一次）。
+    // 标题也参与比较：老版本导入的章节名带 ".mp3"，升级后要借一次刷新改名
+    let nextShape = chapters.map { "\($0.id)|\($0.title)" }
+    let oldShape = book.chapters.map { "\($0.id)|\($0.title)" }
+    guard nextShape != oldShape else { return false }
 
     // 进度按「当前章节的 id」重新对位；对不上就退回原序号，且不越界
     let currentId = book.chapters.indices.contains(book.position.chapterIndex)

@@ -25,11 +25,17 @@ struct ChapterMark: Hashable, Identifiable {
   var start: Double
   /// 章内结束秒（不含）
   var end: Double
+  /// 时长未知时的开区间分段（对齐安卓 `ChapterMark.isOpenEnded`）。
+  /// 只在内存里存在，**绝不写入备份**：跨端哨兵写进文件会污染另一端的计算。
+  var isOpenEnded: Bool = false
 
   var id: String { "\(start)-\(end)" }
-  var duration: Double { max(0, end - start) }
+  var duration: Double { isOpenEnded ? .infinity : max(0, end - start) }
 
-  func contains(_ seconds: Double) -> Bool { seconds >= start && seconds <= end }
+  func contains(_ seconds: Double) -> Bool {
+    if isOpenEnded { return seconds >= start }
+    return seconds >= start && seconds <= end
+  }
 }
 
 /// 一集（章节）
@@ -84,6 +90,14 @@ struct Chapter: Codable, Identifiable, Hashable {
   /// 播放的最小单位是分段而不是章节：一个章里可能塞着好几个小节
   /// （接口源里 `markData` 的每一项），跳转、续播、进度都按分段算。
   var chapterMarks: [ChapterMark] {
+    // 时长未知（WebDAV 仅文件名导入 / 还没探测到）：整章一个开区间分段。
+    // 这一分支必须先于 markData 解析，否则 duration = 0 会被压成 0 秒章节，
+    // 播放器一进去就"播完"。真实时长由播放器回填（ChapterDurationHeal）。
+    // 对齐安卓 `Chapter.parseMarkData()` 的 `duration <= 0` 分支。
+    if !duration.isFinite || duration <= 0 {
+      return [ChapterMark(name: title, start: 0, end: .infinity, isOpenEnded: true)]
+    }
+
     // 没有分段数据：整章一个分段，名字用章节名
     if markData.isEmpty {
       return [ChapterMark(name: title, start: 0, end: max(0, duration))]
@@ -152,6 +166,44 @@ struct Bookmark: Codable, Identifiable, Hashable {
   var seconds: Double
   var title: String
   var createdAt: Date = Date()
+  /// 由睡眠定时器自动创建（对齐安卓 `setBySleepTimer`）。
+  /// iOS 目前不自动建书签；这个字段存在的意义是从安卓备份恢复来的书签
+  /// 再备份回去时不被改写成 false。
+  var setBySleepTimer: Bool = false
+
+  init(
+    id: String = UUID().uuidString,
+    chapterIndex: Int,
+    seconds: Double,
+    title: String,
+    createdAt: Date = Date(),
+    setBySleepTimer: Bool = false
+  ) {
+    self.id = id
+    self.chapterIndex = chapterIndex
+    self.seconds = seconds
+    self.title = title
+    self.createdAt = createdAt
+    self.setBySleepTimer = setBySleepTimer
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, chapterIndex, seconds, title, createdAt, setBySleepTimer
+  }
+
+  /// 老版本 library.json 里没有 setBySleepTimer：缺键必须兜底，
+  /// 否则整个书架解码失败（LibraryStore 会当作空库，风险极大）。
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+    chapterIndex = try c.decodeIfPresent(Int.self, forKey: .chapterIndex) ?? 0
+    seconds = try c.decodeIfPresent(Double.self, forKey: .seconds) ?? 0
+    title = try c.decodeIfPresent(String.self, forKey: .title) ?? "书签"
+    createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    setBySleepTimer = try c.decodeIfPresent(Bool.self, forKey: .setBySleepTimer) ?? false
+  }
+  // `createdAt` 的日期编码沿用书架文件的 `.iso8601` 策略（JSONCoding），
+  // 这里不自定义 encode，保持与旧文件同样的键与格式。
 }
 
 /// 一本书
@@ -288,13 +340,27 @@ struct Book: Codable, Identifiable, Hashable {
     return !chapters.contains { $0.id == pending }
   }
 
-  /// 已听百分比（0...1），时长未知时按已播章节数估算
+  /// 是否有章节时长还未知（WebDAV 仅文件名导入的书、刚导入还没探测的书）。
+  /// 这类书的 `totalDuration` 只是"已知部分之和"，不能当真实总时长展示。
+  var hasUnknownDuration: Bool {
+    chapters.contains { $0.duration <= 0 }
+  }
+
+  /// 已听百分比（0...1）。
+  ///
+  /// 有章节时长未知时按**章节序号**估算 `(当前章序号 + 章内比例) / 总章数`
+  /// （对齐安卓 `BookProgress`）：拿"已知部分之和"当分母会让进度虚高到 100%。
   var progress: Double {
     guard !chapters.isEmpty else { return 0 }
-    let total = chapters.reduce(0.0) { $0 + max($1.duration, 0) }
     let index = min(max(position.chapterIndex, 0), chapters.count - 1)
+    if hasUnknownDuration {
+      let duration = chapters[index].duration
+      let within = duration > 0 ? min(1, max(0, position.seconds / duration)) : 0
+      return min(1, max(0, (Double(index) + within) / Double(chapters.count)))
+    }
+    let total = chapters.reduce(0.0) { $0 + max($1.duration, 0) }
     if total <= 0 {
-      return (Double(index) + 0.0) / Double(chapters.count)
+      return Double(index) / Double(chapters.count)
     }
     let before = chapters.prefix(index).reduce(0.0) { $0 + max($1.duration, 0) }
     let current = min(max(position.seconds, 0), max(chapters[index].duration, 0))

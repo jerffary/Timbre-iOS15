@@ -39,7 +39,12 @@ final class AppState: ObservableObject {
     library: library,
     servers: webdav,
     targets: backupTargets,
-    extensions: extensions
+    extensions: extensions,
+    // 本地导入还没结束时不要写备份：章节尚未入库，写出去的是恢复不回来的半成品
+    importInProgress: { [weak self] in
+      guard let self, self.isImporting else { return 0 }
+      return 1
+    }
   )
 
   @Published var showPlayer = false

@@ -304,7 +304,8 @@ struct WebDavBrowseView: View {
       chapters.append(
         Chapter(
           id: "\(bookId)#\(file.url)",
-          title: file.name,
+          // 仅文件名导入：章节名取文件名去扩展名（对齐安卓）
+          title: WebDavAudio.chapterTitle(file.name),
           remoteURL: file.url,
           duration: 0
         )
@@ -339,8 +340,13 @@ struct WebDavBrowseView: View {
         }
       }
     }
-    // 导入后逐章解析时长（导入并发度设置），后台排队跑，离开本页也不中断
-    app.durationAnalyzer.analyze(book: book, server: server, password: password)
+    // 仅文件名导入：不逐章探测时长，首次播放时由播放器回填（对齐安卓）
+    if app.settings.settings.webdavFilenameOnlyImport {
+      DLog("webdav", "仅文件名导入：略过逐章时长解析 \(book.title)")
+    } else {
+      // 导入后逐章解析时长（导入并发度设置），后台排队跑，离开本页也不中断
+      app.durationAnalyzer.analyze(book: book, server: server, password: password)
+    }
     dismiss()
   }
 
@@ -383,7 +389,7 @@ struct WebDavBrowseView: View {
             chapters = audios.map { file in
               Chapter(
                 id: "\(bookId)#\(file.url)",
-                title: file.name,
+                title: WebDavAudio.chapterTitle(file.name),
                 remoteURL: file.url,
                 duration: 0
               )
@@ -422,8 +428,11 @@ struct WebDavBrowseView: View {
           self.addOrUpdate(entry.book)
         }
         // 每本书排队解析章节时长（一次只解一本，书内按并发度）
-        for entry in finished {
-          self.app.durationAnalyzer.analyze(book: entry.book, server: server, password: password)
+        // 仅文件名导入时整批跳过：几千章的书逐章读文件头是导入慢的主因
+        if !self.app.settings.settings.webdavFilenameOnlyImport {
+          for entry in finished {
+            self.app.durationAnalyzer.analyze(book: entry.book, server: server, password: password)
+          }
         }
         self.scanTotal = 0
         self.dismiss()
@@ -458,6 +467,29 @@ struct WebDavBrowseView: View {
       updated.speed = old.speed
       updated.addedAt = old.addedAt
       updated.coverFile = old.coverFile
+      updated.lastPlayedAt = old.lastPlayedAt
+      // 仅文件名重扫：新章节的 duration 是 0，但第一次播放已经自愈过的时长
+      // 不能因为重扫又被清回 0（对齐安卓「重扫保留已知时长」）
+      let previous = Dictionary(
+        old.chapters.map { (BackupRemoteIds.chapterKey($0, in: old), $0) },
+        uniquingKeysWith: { first, _ in first }
+      )
+      updated.chapters = book.chapters.map { fresh in
+        guard let old = previous[BackupRemoteIds.chapterKey(fresh, in: book)] else { return fresh }
+        var chapter = fresh
+        if old.duration > 0 { chapter.duration = old.duration }
+        if !old.markData.isEmpty { chapter.markData = old.markData }
+        return chapter
+      }
+      // 目录里增删过文件时，旧下标可能指到别的集上：按「正在听的那一章 id」重新定位
+      let currentId = old.chapters.indices.contains(old.position.chapterIndex)
+        ? old.chapters[old.position.chapterIndex].id
+        : nil
+      if let currentId, let index = updated.chapters.firstIndex(where: { $0.id == currentId }) {
+        updated.position.chapterIndex = index
+      } else if !updated.chapters.isEmpty {
+        updated.position.chapterIndex = min(old.position.chapterIndex, updated.chapters.count - 1)
+      }
       library.update(updated)
     } else {
       library.add(book)

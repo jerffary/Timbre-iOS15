@@ -218,9 +218,16 @@ final class ExtensionStore: ObservableObject {
 
   /// 读取源码文本（脚本可能带子目录，例如 `src/a.js`）
   func scriptText(for installed: InstalledSource) -> String? {
-    guard let ext = installedExtension(withId: installed.extensionId) else { return nil }
+    scriptText(extensionId: installed.extensionId, relativePath: installed.meta.script)
+  }
+
+  /// 读取包内任意脚本（主脚本 / 推荐位的伴生脚本共用同一份缓存）。
+  func scriptText(extensionId: String, relativePath: String) -> String? {
+    guard !relativePath.isEmpty,
+      let ext = installedExtension(withId: extensionId)
+    else { return nil }
     let url = AppPaths.url(for: ext.folder)
-      .appendingPathComponent(installed.meta.script)
+      .appendingPathComponent(relativePath)
     // 缓存命中就不再碰磁盘（播放中这条路径每 0.5 秒走一次）
     let key = url.path
     scriptCacheLock.lock()
@@ -233,6 +240,54 @@ final class ExtensionStore: ObservableObject {
     scriptCache[key] = text
     scriptCacheLock.unlock()
     return text
+  }
+
+  // MARK: - 发现页
+
+  /// 所有启用源声明的推荐位（扁平），顺序 = 安装顺序 × manifest 声明顺序
+  var discoverGroups: [DiscoverGroup] {
+    enabledSources.flatMap { source in
+      source.meta.recommenders.map { DiscoverGroup(source: source, meta: $0) }
+    }
+  }
+
+  /// 装配一次 browse 需要的脚本与参数。
+  ///
+  /// 伴生脚本（rank.js 等）只是推荐脚本，不是源本身；同一个文件可能被多个
+  /// 槽位共用，这里去重后按声明顺序交给引擎，加载顺序与安卓一致。
+  func discoverRequest(for group: DiscoverGroup) -> DiscoverRequest? {
+    guard let ext = installedExtension(withId: group.source.extensionId) else { return nil }
+    guard
+      let script = scriptText(
+        extensionId: ext.id,
+        relativePath: group.source.meta.script
+      )
+    else { return nil }
+
+    var seen = Set<String>()
+    var companions: [String] = []
+    for slot in group.source.meta.recommenders {
+      let path = slot.script
+      guard !path.isEmpty, path != group.source.meta.script else { continue }
+      guard seen.insert(path).inserted else { continue }
+      guard let text = scriptText(extensionId: ext.id, relativePath: path) else {
+        DLog("discover", "伴生脚本缺失 \(path)（源 \(group.source.meta.id)）")
+        continue
+      }
+      companions.append(text)
+    }
+
+    return DiscoverRequest(
+      sourceId: group.source.meta.id,
+      groupId: group.meta.id,
+      entry: group.meta.entry,
+      script: script,
+      companions: companions,
+      allowInsecure: group.source.allowInsecure,
+      installedAt: ext.installedAt,
+      pageSize: group.meta.pageSize,
+      cacheMinutes: group.meta.cacheMinutes
+    )
   }
 
   // MARK: - 安装 / 卸载

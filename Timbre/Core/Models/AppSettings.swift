@@ -66,6 +66,8 @@ enum WebDavPrefetchMode: String, Codable, CaseIterable, Identifiable {
 struct AppSettings: Codable, Equatable {
   var themeMode: ThemeMode = .dark
   var useGridLayout: Bool = true
+  /// 书架左滑的发现页（对齐安卓 settings.library.discover_page）
+  var discoverPageEnabled: Bool = true
   /// 快进 / 快退秒数（安卓 SeekTimeRow：3–60，默认 20）
   var seekSeconds: Int = 20
   /// 暂停后自动回退秒数（安卓 AutoRewindRow：0–20，默认 2）
@@ -129,10 +131,17 @@ struct AppSettings: Codable, Equatable {
   /// 调大导入更快，但边听边导时切章响应会变慢。
   var webdavImportParallelism: Int = 1
 
+  /// 仅文件名导入（对齐安卓 `filenameOnlyImport`，默认开）。
+  ///
+  /// 开：WebDAV 书导入时只列目录，章节名取文件名、时长记 0（未知），
+  /// 首次播放时由播放器回填。几千章的书省掉几千次 HTTP 请求。
+  /// 关：导入后逐章探测时长（进度可在书架看到），适合章节数不多的书。
+  var webdavFilenameOnlyImport: Bool = true
+
   init() {}
 
   private enum CodingKeys: String, CodingKey {
-    case themeMode, useGridLayout, seekSeconds, autoRewindSeconds, defaultSpeed
+    case themeMode, useGridLayout, discoverPageEnabled, seekSeconds, autoRewindSeconds, defaultSpeed
     case sleepFadeOut, defaultSkipIntro, defaultSkipOutro, sortOrder, lastPlayedBookId
     case autoRefreshWifi, btSkipChapter
     case onlinePreloadEnabled, onlinePreloadTriggerSeconds, onlinePreloadChapterCount
@@ -141,13 +150,15 @@ struct AppSettings: Codable, Equatable {
     case onlinePreloadCacheMaxBytes, onlinePreloadCacheWifiOnly
     case autoSleepEnabled, autoSleepStartMinute, autoSleepEndMinute
     case webdavCacheMaxBytes, webdavPrefetchMode, webdavPrefetchOnMetered
-    case webdavImportParallelism
+    case webdavImportParallelism, webdavFilenameOnlyImport
   }
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     themeMode = try c.decodeIfPresent(ThemeMode.self, forKey: .themeMode) ?? .dark
     useGridLayout = try c.decodeIfPresent(Bool.self, forKey: .useGridLayout) ?? true
+    discoverPageEnabled =
+      try c.decodeIfPresent(Bool.self, forKey: .discoverPageEnabled) ?? true
     seekSeconds = try c.decodeIfPresent(Int.self, forKey: .seekSeconds) ?? 20
     autoRewindSeconds = try c.decodeIfPresent(Int.self, forKey: .autoRewindSeconds) ?? 2
     defaultSpeed = try c.decodeIfPresent(Double.self, forKey: .defaultSpeed) ?? 1.0
@@ -187,6 +198,8 @@ struct AppSettings: Codable, Equatable {
       try c.decodeIfPresent(Bool.self, forKey: .webdavPrefetchOnMetered) ?? false
     webdavImportParallelism =
       try c.decodeIfPresent(Int.self, forKey: .webdavImportParallelism) ?? 1
+    webdavFilenameOnlyImport =
+      try c.decodeIfPresent(Bool.self, forKey: .webdavFilenameOnlyImport) ?? true
   }
 }
 

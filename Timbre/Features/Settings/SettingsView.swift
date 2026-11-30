@@ -134,6 +134,14 @@ struct SettingsView: View {
           }
 
           M3ListItem(
+            systemName: "sparkles",
+            title: "发现页",
+            subtitle: "书架左滑打开发现页，按接口源的推荐位浏览书单"
+          ) {
+            M3Switch(isOn: $settings.settings.discoverPageEnabled)
+          }
+
+          M3ListItem(
             systemName: "timer",
             title: "播放器设置",
             subtitle: "跳过时间、自动回退、在线预加载等播放器选项",

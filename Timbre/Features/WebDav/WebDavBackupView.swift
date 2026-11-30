@@ -12,7 +12,7 @@ struct WebDavBackupView: View {
     case backupDone(books: Int, server: String, label: String?)
     case restoreDone(
       restored: Int, total: Int, server: String, label: String?, missingWebDav: Int,
-      incomplete: Int
+      incomplete: Int, bookmarks: Int
     )
     case text(String, Bool)  // 文案, 是否是错误
   }
@@ -48,13 +48,21 @@ struct WebDavBackupView: View {
   }
 
   private var restoreMissingWebDav: Int? {
-    if case .restoreDone(_, _, _, _, let missing, _) = status, missing > 0 { return missing }
+    if case .restoreDone(_, _, _, _, let missing, _, _) = status, missing > 0 { return missing }
     return nil
   }
 
   private var restoreIncomplete: Int? {
-    if case .restoreDone(_, _, _, _, _, let incomplete) = status, incomplete > 0 {
+    if case .restoreDone(_, _, _, _, _, let incomplete, _) = status, incomplete > 0 {
       return incomplete
+    }
+    return nil
+  }
+
+  /// 合并进来的书签条数。书签不计入「恢复 N 本」，单独说明一行
+  private var restoreBookmarks: Int? {
+    if case .restoreDone(_, _, _, _, _, _, let bookmarks) = status, bookmarks > 0 {
+      return bookmarks
     }
     return nil
   }
@@ -117,6 +125,15 @@ struct WebDavBackupView: View {
             .fixedSize(horizontal: false, vertical: true)
           }
 
+          if let bookmarks = restoreBookmarks {
+            Text("已合并 \(bookmarks) 条书签（书签只增不删，本机已有的不会被清掉）")
+              .font(AppFont.bodySmall())
+              .foregroundColor(AppColor.onSurfaceVariant)
+              .padding(.horizontal, 16)
+              .padding(.bottom, 8)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+
           Spacer().frame(height: 32)
         }
       }
@@ -149,7 +166,7 @@ struct WebDavBackupView: View {
       return nil
     case .backupDone(let books, let server, _):
       return "已备份 \(books) 本 → \(server)"
-    case .restoreDone(let restored, let total, let server, _, _, _):
+    case .restoreDone(let restored, let total, let server, _, _, _, _):
       return "已从 \(server) 恢复（\(restored)/\(total)）"
     case .text(let message, _):
       return message
@@ -252,14 +269,18 @@ struct WebDavBackupView: View {
     Task {
       let result = await app.backup.restore(label: label)
       switch result {
-      case .success(let restored, let total, let server, let usedLabel, let missing, let incomplete):
+      case .success(
+        let restored, let total, let server, let usedLabel, let missing, let incomplete,
+        let bookmarks
+      ):
         status = .restoreDone(
           restored: restored,
           total: total,
           server: server,
           label: usedLabel,
           missingWebDav: missing,
-          incomplete: incomplete
+          incomplete: incomplete,
+          bookmarks: bookmarks
         )
       case .noServer:
         status = .text("请先添加一个 WebDAV 服务器", true)

@@ -68,6 +68,13 @@ enum WebDavAudio {
     fileExtensions.contains((name as NSString).pathExtension.lowercased())
   }
 
+  /// 仅文件名导入时的章节名：文件名去扩展名（`第001集.mp3` → `第001集`）。
+  /// 与安卓 `FilenameOnlyMetadata` 一致；去掉扩展名后为空就退回原名。
+  static func chapterTitle(_ fileName: String) -> String {
+    let base = (fileName as NSString).deletingPathExtension
+    return base.isEmpty ? fileName : base
+  }
+
   /// 按自然顺序排，让「第 2 集」排在「第 10 集」前面
   static func sorted(_ items: [WebDavResource]) -> [WebDavResource] {
     items.sorted { NaturalSort.compare($0.name, $1.name) == .orderedAscending }

@@ -5,6 +5,10 @@ final class ExtensionSourceService {
   static let shared = ExtensionSourceService()
 
   private let queue = DispatchQueue(label: "timbre.jdr.engine", qos: .userInitiated)
+  /// 发现页单独一条串行队列：榜单脚本可能跑十几秒，不能把搜索/章节解析
+  /// （播放链路每 0.5 秒可能要用）堵在同一条队列上。
+  /// 每次调用都会新建独立 JSContext，两条队列并行是安全的。
+  private let discoverQueue = DispatchQueue(label: "timbre.jdr.discover", qos: .userInitiated)
 
   // MARK: - 三个阶段
 
@@ -28,6 +32,40 @@ final class ExtensionSourceService {
       return items
     } catch {
       DLog("search", "解析失败：\(error.localizedDescription) 原始=\(String(json.prefix(300)))")
+      throw error
+    }
+  }
+
+  /// 发现页推荐位：调用源里 `globalThis[entry]`，返回结构与 search 完全一致。
+  ///
+  /// `companions` 是同一 .jdr 里的伴生脚本（rank.js 等），按顺序在主脚本之后加载。
+  /// `limit` 由宿主按推荐位声明的 pageSize 决定（未声明默认 30）。
+  func browse(
+    script: String,
+    companions: [String],
+    allowInsecure: Bool,
+    entry: String,
+    groupId: String,
+    page: Int,
+    limit: Int
+  ) async throws -> [SourceSearchItem] {
+    DLog("discover", "开始 槽位=\(groupId) page=\(page) limit=\(limit) entry=\(entry)")
+    let json = try await runEntry(
+      script: script,
+      companions: companions,
+      allowInsecure: allowInsecure,
+      entry: entry,
+      params: ["groupId": groupId, "page": page, "limit": limit]
+    )
+    do {
+      let items = try SourceContract.searchItems(json)
+      DLog("discover", "完成 槽位=\(groupId) page=\(page) 解析出 \(items.count) 条")
+      return items
+    } catch {
+      DLog(
+        "discover",
+        "解析失败 槽位=\(groupId)：\(error.localizedDescription) 原始=\(String(json.prefix(300)))"
+      )
       throw error
     }
   }
@@ -86,6 +124,32 @@ final class ExtensionSourceService {
   }
 
   // MARK: - 底层
+
+  private func runEntry(
+    script: String,
+    companions: [String],
+    allowInsecure: Bool,
+    entry: String,
+    params: [String: Any]
+  ) async throws -> String {
+    let paramsJSON = Self.paramsJSON(params)
+    return try await withCheckedThrowingContinuation { continuation in
+      discoverQueue.async {
+        do {
+          let json = try JavaScriptSourceEngine.runEntry(
+            script: script,
+            companions: companions,
+            entry: entry,
+            paramsJSON: paramsJSON,
+            allowInsecure: allowInsecure
+          )
+          continuation.resume(returning: json)
+        } catch {
+          continuation.resume(throwing: error)
+        }
+      }
+    }
+  }
 
   private func run(
     script: String,

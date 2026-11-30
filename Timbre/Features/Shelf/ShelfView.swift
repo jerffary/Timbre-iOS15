@@ -42,7 +42,9 @@ extension Book {
     let total = totalDuration
     let played = position.seconds
     if position.chapterIndex == 0 && played < 1 { return .notStarted }
-    if total > 0 {
+    // 时长未知时 total 只是"已知部分之和"，5 秒容差会变成负数，
+    // 任何一点进度都会被判成「已完成」—— 这种情况下不做完成判定
+    if total > 0, !hasUnknownDuration {
       let overall = progress
       if overall >= 1 - (5 / max(total, 1)) { return .completed }
     }
@@ -54,6 +56,13 @@ extension Book {
     let total = totalDuration
     guard total > 0 else { return 0 }
     return max(0, total * (1 - progress))
+  }
+
+  /// 卡片上的剩余时长文案。
+  /// 有章节时长未知时 `totalDuration` 只是"已知部分之和"，剩余时间算不出来，
+  /// 显示 `--`（对齐安卓书库卡片）。
+  var remainingText: String {
+    hasUnknownDuration ? "--" : Format.humanDuration(remainingSeconds)
   }
 }
 
@@ -82,6 +91,14 @@ struct ShelfView: View {
   @State private var cacheTarget: Book?
   @State private var history: [String] = SearchHistory.load()
   @State private var onlineSelection: OnlineBookSelection?
+  /// 0 = 书架，1 = 发现页
+  @State private var overviewPage = 0
+  /// 第一次滑到发现页之后才真正创建它：否则 TabView 会在启动时就实例化
+  /// 第二页，白白跑一次接口源脚本（和安卓 Pager 的懒组合一致）
+  @State private var discoverVisited = false
+  /// 左滑提示只显示一次（对齐安卓 DiscoverSwipeHint 的持久化开关）
+  @AppStorage("timbre.discover.hintShown") private var discoverHintShown = false
+  @State private var discoverHintVisible = false
 
   private var isGrid: Bool { settings.settings.useGridLayout }
 
@@ -133,12 +150,15 @@ struct ShelfView: View {
         searchBar
         if searchActive {
           searchContent
+        } else if settings.settings.discoverPageEnabled {
+          overviewPager
         } else {
           shelfContent
         }
       }
 
-      if let target = playTarget, !searchActive {
+      // 发现页没有「继续播放」的语义，播放键只在书架页出现
+      if let target = playTarget, !searchActive, overviewPage == 0 {
         M3PlayButton(
           playing: nowPlaying.isPlaying && nowPlaying.bookId == target.id,
           size: 56,
@@ -197,6 +217,25 @@ struct ShelfView: View {
         ChapterFetchOverlay(status: status) { app.cancelChapterFetch() }
           .transition(.opacity)
       }
+    }
+    .overlay(alignment: .bottomLeading) {
+      if settings.settings.discoverPageEnabled && !searchActive {
+        discoverIsland
+          .padding(.leading, 16)
+          .padding(.bottom, 20)
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if discoverHintVisible && overviewPage == 0 && !searchActive {
+        discoverHint
+          .padding(.bottom, 92)
+          .transition(.opacity)
+      }
+    }
+    .onAppear(perform: presentDiscoverHintIfNeeded)
+    .onChange(of: settings.settings.discoverPageEnabled) { enabled in
+      // 关掉发现页时回到书架，否则会停在一个已被移除的页上
+      if !enabled { overviewPage = 0 }
     }
     .animation(.easeInOut(duration: 0.15), value: onlineSelection)
     .fullScreenCover(isPresented: $app.showPlayer) {
@@ -333,6 +372,76 @@ struct ShelfView: View {
       let last = max(0, book.chapters.count - 1)
       library.setPosition(bookId: book.id, chapterIndex: last, seconds: 0.001)
       library.markFinished(bookId: book.id)
+    }
+  }
+
+  // MARK: 书架 / 发现 双页
+
+  private var overviewPager: some View {
+    TabView(selection: $overviewPage) {
+      shelfContent
+        .tag(0)
+      // 用一个壳保证 TabView 的第二页始终是同一个子视图：
+      // 直接把 if/else 放进 TabView 会让页面 identity 随分支变化
+      DiscoverPageHost(visited: discoverVisited) { selection in
+        onlineSelection = selection
+      }
+      .tag(1)
+    }
+    .tabViewStyle(.page(indexDisplayMode: .never))
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .onChange(of: overviewPage) { page in
+      if page == 1 { discoverVisited = true }
+    }
+  }
+
+  /// 底部左侧的翻页岛：显示要去的页面，点一下切过去（安卓 PagerIsland 的等价物）
+  private var discoverIsland: some View {
+    Button {
+      withAnimation(.easeInOut(duration: 0.25)) {
+        overviewPage = overviewPage == 0 ? 1 : 0
+      }
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: overviewPage == 0 ? "sparkles" : "books.vertical")
+          .font(.system(size: 14))
+        Text(overviewPage == 0 ? "发现" : "书架")
+          .font(AppFont.labelLarge())
+        Image(systemName: overviewPage == 0 ? "chevron.right" : "chevron.left")
+          .font(.system(size: 11, weight: .semibold))
+      }
+      .foregroundColor(AppColor.onSurface)
+      .padding(.horizontal, 14)
+      .frame(height: 36)
+      .background(AppColor.surfaceContainerHigh, in: Capsule())
+      .overlay(Capsule().strokeBorder(AppColor.outlineVariant.opacity(0.6), lineWidth: 1))
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(overviewPage == 0 ? "打开发现页" : "回到书架")
+  }
+
+  /// 一次性滑动提示：书架页左滑能看到发现页
+  private var discoverHint: some View {
+    HStack(spacing: 8) {
+      Text("向左滑，发现更多")
+        .font(AppFont.bodySmall())
+        .foregroundColor(AppColor.onSurface)
+      Image(systemName: "arrow.left")
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundColor(AppColor.primary)
+    }
+    .padding(.horizontal, 16)
+    .frame(height: 36)
+    .background(AppColor.surfaceContainerHigh, in: Capsule())
+    .overlay(Capsule().strokeBorder(AppColor.outlineVariant.opacity(0.6), lineWidth: 1))
+  }
+
+  private func presentDiscoverHintIfNeeded() {
+    guard settings.settings.discoverPageEnabled, !discoverHintShown else { return }
+    discoverHintShown = true
+    withAnimation { discoverHintVisible = true }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+      withAnimation { discoverHintVisible = false }
     }
   }
 
@@ -639,6 +748,26 @@ enum SearchHistory {
   }
 }
 
+/// 发现页的懒加载壳。
+///
+/// TabView 的每个页需要稳定的子视图 identity：把 if/else 直接写在 TabView
+/// 的 ViewBuilder 里，分支切换会让页面被当成新页，滑动/选中态可能重置。
+/// 这里让壳始终存在，只在首次访问后才创建真正的 DiscoverView。
+private struct DiscoverPageHost: View {
+  var visited: Bool
+  var onSelect: (OnlineBookSelection) -> Void
+
+  var body: some View {
+    Group {
+      if visited {
+        DiscoverView(onSelect: onSelect)
+      } else {
+        ProgressView()
+      }
+    }
+  }
+}
+
 // MARK: - 列表卡片
 
 /// 接口名角标（对齐安卓 `OnlineSourceBadge`）：
@@ -687,7 +816,7 @@ struct ListBookCard: View {
             .lineLimit(2)
             .padding(.top, 1)
           HStack(spacing: 0) {
-            Text(progressNote ?? Format.humanDuration(book.remainingSeconds))
+            Text(progressNote ?? book.remainingText)
               .font(AppFont.labelMedium())
               .foregroundColor(AppColor.onSurfaceVariant)
             Spacer(minLength: 8)
@@ -748,7 +877,7 @@ struct GridBookCard: View {
         .padding(.top, 4)
 
       HStack(spacing: 0) {
-        Text(progressNote ?? Format.humanDuration(book.remainingSeconds))
+        Text(progressNote ?? book.remainingText)
           .font(AppFont.labelMedium())
           .foregroundColor(AppColor.onSurfaceVariant)
         Spacer(minLength: 4)

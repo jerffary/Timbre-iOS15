@@ -9,9 +9,13 @@ struct WebDavBackup: Codable {
   var version: Int = currentVersion
   var createdAt: String
   var books: [WebDavBackupBook]
-  /// 书架分区扩展。安卓的在线书在 extras["online"] 里（OnlineShelfBackupContributor），
-  /// 恢复时按 source::bookId 重新上架，章节现场从接口源拉。
-  var extras: [String: [OnlineBackupEntry]]?
+  /// 书架分区扩展，是**开放字典**。
+  ///
+  /// 安卓的在线书在 extras["online"]、书签在 extras["bookmarks"]；
+  /// 另一端将来还会加新分区。这里必须用原始 JSON 承载：用某个具体模型
+  /// 解码会让新分区一出现就整份备份读不出来，重写备份时也才能把
+  /// 不认识的分区原样带回去（见 WebDavBackupService）。
+  var extras: [String: BackupJSONValue]?
 
   static let currentVersion = 2
 
@@ -109,8 +113,8 @@ extension WebDavBackup {
     version = try c.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
     createdAt = try c.decode(String.self, forKey: .createdAt)
     books = try c.decode([WebDavBackupBook].self, forKey: .books)
-    // 安卓 extras：只认 online 分区，其他分区忽略
-    extras = try c.decodeIfPresent([String: [OnlineBackupEntry]].self, forKey: .extras)
+    // extras 保持原始 JSON：各分区由各自的 contributor 解码
+    extras = try c.decodeIfPresent([String: BackupJSONValue].self, forKey: .extras)
   }
 }
 
@@ -190,7 +194,9 @@ enum WebDavRestoreResult {
     /// 备份里有、本机没有的 WebDAV 书：它们的章节来自服务器，得先重新添加书源
     missingWebDav: Int,
     /// 本机有这本书但章节还没就绪（空列表），进度没法合上 —— 对齐安卓的失败提示
-    incomplete: Int
+    incomplete: Int,
+    /// 从 extras.bookmarks 合并进来的书签条数（**不计入** restored/total）
+    bookmarksRestored: Int
   )
   case noServer
   case noFolder

@@ -233,25 +233,44 @@ enum JavaScriptSourceEngine {
   globalThis.__iosStateValue = 'pending';
   globalThis.__iosValueText = '';
 
+  var deliver = function (value) {
+    globalThis.__iosValueText = JSON.stringify(value === undefined ? null : value);
+    globalThis.__iosStateValue = 'done';
+  };
+  var fail = function (error) {
+    globalThis.__iosValueText = String((error && error.message) || error);
+    globalThis.__iosStateValue = 'error';
+  };
+
   globalThis.__iosStart = function (stage, paramsJson) {
+    globalThis.__iosStateValue = 'pending';
+    globalThis.__iosValueText = '';
     try {
       if (!registered) throw new Error('源脚本未调用 registerSource');
       var fn = registered[stage];
       if (typeof fn !== 'function') throw new Error('该源未实现 ' + stage + '()');
       var params = paramsJson ? JSON.parse(paramsJson) : {};
-      Promise.resolve(fn.call(registered, params)).then(
-        function (value) {
-          globalThis.__iosValueText = JSON.stringify(value === undefined ? null : value);
-          globalThis.__iosStateValue = 'done';
-        },
-        function (error) {
-          globalThis.__iosValueText = String((error && error.message) || error);
-          globalThis.__iosStateValue = 'error';
-        }
-      );
+      Promise.resolve(fn.call(registered, params)).then(deliver, fail);
     } catch (e) {
-      globalThis.__iosValueText = String((e && e.message) || e);
-      globalThis.__iosStateValue = 'error';
+      fail(e);
+    }
+  };
+
+  // 推荐位入口：脚本不调用 registerSource，只把函数挂到 globalThis。
+  // 与安卓 __invokeEntry 完全一致（globalThis 优先，回退源对象上的同名方法）。
+  globalThis.__iosStartEntry = function (entry, paramsJson) {
+    globalThis.__iosStateValue = 'pending';
+    globalThis.__iosValueText = '';
+    try {
+      var fn = globalThis[entry];
+      if (typeof fn !== 'function' && registered && typeof registered[entry] === 'function') {
+        fn = registered[entry];
+      }
+      if (typeof fn !== 'function') throw new Error('推荐脚本缺少 ' + entry);
+      var params = paramsJson ? JSON.parse(paramsJson) : {};
+      Promise.resolve(fn.call(registered || globalThis, params)).then(deliver, fail);
+    } catch (e) {
+      fail(e);
     }
   };
 
@@ -267,8 +286,64 @@ enum JavaScriptSourceEngine {
     paramsJSON: String,
     allowInsecure: Bool
   ) throws -> String {
+    try evaluate(
+      script: script,
+      companions: [],
+      label: "stage=\(stage)",
+      allowInsecure: allowInsecure
+    ) { context in
+      guard let start = context.objectForKeyedSubscript("__iosStart"), !start.isUndefined else {
+        DLog("engine", "prelude 缺少 __iosStart")
+        throw SourceEngineError.runtime("运行环境初始化失败：缺少 __iosStart")
+      }
+      _ = start.call(withArguments: [stage, paramsJSON])
+    }
+  }
+
+  /// 执行推荐位入口：脚本不调用 registerSource，函数挂在 globalThis。
+  ///
+  /// `companions` 是同一个 .jdr 包里的伴生脚本（例如 rank.js / f_rank.js），
+  /// 一律在主脚本之后加载 —— 与安卓 `JsSourceEngine.create` 的顺序一致，
+  /// 这样 `globalThis.__rec_xxx` 才在主源注册完成后才被调用。
+  static func runEntry(
+    script: String,
+    companions: [String],
+    entry: String,
+    paramsJSON: String,
+    allowInsecure: Bool
+  ) throws -> String {
+    try evaluate(
+      script: script,
+      companions: companions,
+      label: "entry=\(entry)",
+      allowInsecure: allowInsecure,
+      // 推荐页常要翻站点自己的多页榜单再聚合，比单次搜索慢；安卓那边
+      // invokeEntry 没有 8 秒限制，这里给到 20 秒，HTTP 桥自身仍有超时兜底
+      timeoutSeconds: 20
+    ) { context in
+      guard let start = context.objectForKeyedSubscript("__iosStartEntry"), !start.isUndefined else {
+        DLog("engine", "prelude 缺少 __iosStartEntry")
+        throw SourceEngineError.runtime("运行环境初始化失败：缺少 __iosStartEntry")
+      }
+      _ = start.call(withArguments: [entry, paramsJSON])
+    }
+  }
+
+  /// 建沙箱 → 载入 prelude / 主脚本 / 伴生脚本 → 调用入口 → 等 Promise 落地。
+  ///
+  /// 关键：JSContext 的 Promise 微任务在每次 API 调用结束（栈空）时才排空，
+  /// 而 http 桥是同步阻塞的，所以一次 call 就能把整条 await 链跑完。
+  /// 这里仍然留出真实等待，兼容未来可能出现的分片异步实现。
+  private static func evaluate(
+    script: String,
+    companions: [String],
+    label: String,
+    allowInsecure: Bool,
+    timeoutSeconds: TimeInterval = 8,
+    invoke: (JSContext) throws -> Void
+  ) throws -> String {
     guard let context = JSContext() else { throw SourceEngineError.environment }
-    DLog("engine", "stage=\(stage) 开始，脚本 \(script.count) 字符")
+    DLog("engine", "\(label) 开始，脚本 \(script.count) 字符，伴生 \(companions.count) 个")
     var exceptionText: String?
     context.exceptionHandler = { _, exception in
       if let exception, !exception.isUndefined, !exception.isNull {
@@ -283,10 +358,6 @@ enum JavaScriptSourceEngine {
       DLog("engine", "prelude 失败：\(text)")
       throw SourceEngineError.runtime("运行环境初始化失败：\(text)")
     }
-    guard let start = context.objectForKeyedSubscript("__iosStart"), !start.isUndefined else {
-      DLog("engine", "prelude 缺少 __iosStart")
-      throw SourceEngineError.runtime("运行环境初始化失败：缺少 __iosStart")
-    }
 
     _ = context.evaluateScript(script)
     if let text = exceptionText {
@@ -294,17 +365,23 @@ enum JavaScriptSourceEngine {
       throw SourceEngineError.source("脚本语法/初始化错误：\(text)")
     }
 
-    // 关键：JSContext 的 Promise 微任务在每次 API 调用结束（栈空）时才排空，
-    // 而 http 桥是同步阻塞的，所以一次 call 就能把整条 await 链跑完。
-    // 这里仍然留出真实等待，兼容未来可能出现的分片异步实现。
-    _ = start.call(withArguments: [stage, paramsJSON])
+    for (index, companion) in companions.enumerated() {
+      _ = context.evaluateScript(companion)
+      if let text = exceptionText {
+        DLog("engine", "伴生脚本 #\(index + 1) 初始化失败：\(text)")
+        throw SourceEngineError.source("推荐脚本语法/初始化错误：\(text)")
+      }
+    }
+
+    try invoke(context)
     if let text = exceptionText { throw SourceEngineError.source(text) }
 
     // JSC 的 Promise 微任务在每次 evaluateScript 返回前排空，所以轮询本身就能推进 await 链。
     // 之前只给 3 秒，一次搜索要连多个源站，真机上很容易不够，扩到 8 秒。
     let began = Date()
     var state = "pending"
-    for _ in 0..<400 {
+    let maxPolls = max(1, Int(timeoutSeconds / 0.02))
+    for _ in 0..<maxPolls {
       state = context.evaluateScript("__iosState()")?.toString() ?? "pending"
       if state == "done" || state == "error" { break }
       Thread.sleep(forTimeInterval: 0.02)
@@ -314,7 +391,7 @@ enum JavaScriptSourceEngine {
     let resultText = context.evaluateScript("__iosValue()")?.toString() ?? ""
     DLog(
       "engine",
-      "stage=\(stage) state=\(state) 耗时 \(Int(waited * 1000))ms 结果 \(resultText.count) 字符"
+      "\(label) state=\(state) 耗时 \(Int(waited * 1000))ms 结果 \(resultText.count) 字符"
     )
     if state == "error" {
       DLog("engine", "执行出错：\(String(resultText.prefix(400)))")

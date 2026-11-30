@@ -102,6 +102,19 @@ struct WebDavImportSettingsView: View {
               .font(AppFont.bodyMedium())
               .foregroundColor(AppColor.onSurfaceVariant)
           }
+          M3ListItem(
+            systemName: "doc.text",
+            title: "仅文件名导入",
+            subtitle: "只列目录、不读每个音频的元数据：章节名取文件名，时长首次播放时回填。几千章的书导入快很多。",
+            action: nil
+          ) {
+            M3Switch(
+              isOn: Binding(
+                get: { settings.settings.webdavFilenameOnlyImport },
+                set: { settings.settings.webdavFilenameOnlyImport = $0 }
+              )
+            )
+          }
           Spacer().frame(height: 32)
         }
       }

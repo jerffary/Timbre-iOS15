@@ -474,7 +474,9 @@ private struct ProgressRow: View {
         }
       )
       .padding(.horizontal, 8)
-      Text(Format.clockString(player.unitDuration, duration: player.unitDuration))
+      // 时长未知（WebDAV 仅文件名导入、还没探测到）：总时长显示 `--`，
+      // 不能用 0:00 —— 那看起来像「这一集是空的」
+      Text(Self.durationText(player.unitDuration))
         .font(AppFont.bodyLarge())
         .monospacedDigit()
         .foregroundColor(AppColor.onSurface)
@@ -483,6 +485,11 @@ private struct ProgressRow: View {
         .frame(minWidth: 58, alignment: .trailing)
     }
     .padding(.horizontal, 16)
+  }
+
+  private static func durationText(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds > 0 else { return "--" }
+    return Format.clockString(seconds, duration: seconds)
   }
 }
 

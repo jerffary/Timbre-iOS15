@@ -150,29 +150,6 @@ jobs:
           path: Timbre-unsigned.ipa
           if-no-files-found: error
 
-      # 把未签名 IPA 同步到一个固定分支：公开仓库的 Actions artifact 下载需要登录，
-      # raw.githubusercontent.com 则可以匿名直取，方便真机/同事随时拿最新包。
-      # 分支每次强制覆盖，只保留一个提交，不占仓库历史体积。
-      - name: 同步到 ios-builds 分支
-        if: github.ref == 'refs/heads/Timbre_b'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/ios-builds
-          cp "$GITHUB_WORKSPACE/Timbre-unsigned.ipa" /tmp/ios-builds/
-          cd /tmp/ios-builds
-          printf 'commit=%s\ndate=%s\n' \
-            "$GITHUB_SHA" \
-            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build-info.txt
-          git init -q
-          git checkout -q -b ios-builds
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .
-          git commit -qm "ios build ${GITHUB_SHA:0:8}"
-          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ios-builds
-
       # 以下只在「有发布意图」时执行（手动触发填了版本号，或打了 ios-v* tag）：
       # 把 IPA 和鸿蒙占位包挂到安卓同名版本的 Release，双端在同一个页面下载
       - name: 发布（附加到安卓同名版本的 Release）

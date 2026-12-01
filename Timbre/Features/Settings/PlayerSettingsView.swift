@@ -59,26 +59,8 @@ struct PlayerSettingsView: View {
             valueFont: AppFont.bodyLarge()
           ) { dialog = .preloadInterval }
 
-          M3ListItem(
-            systemName: nil,
-            title: "播放后预加载",
-            subtitle: "只在播放中按下方的设置预加载后续章节，进播放器不提前请求。本地与 WebDAV 书籍不受影响。"
-          ) {
-            M3Switch(isOn: $settings.settings.onlinePreloadEnabled)
-          }
-
-          M3ListItem(
-            systemName: nil,
-            title: "预加载时缓存到本地",
-            subtitle: "预加载时不止解析地址，还把这集音频存进手机：听到时秒开，断网也能听。与「缓存书籍」共用同一份缓存。"
-          ) {
-            M3Switch(isOn: $settings.settings.onlinePreloadCacheEnabled)
-          }
-
-          // 下面三项常显，不再藏在上面那个开关的 `if` 里：
-          // 藏起来的话，开关一旦是关的（或者用户压根没打开过这一页），
-          // 他根本不知道「超过多少时长才缓存」这个设置存在。
-          // 开关关着时置灰、点不动，但值照样能看见
+          // 下面两项是「缓存到本地」的细分参数，值仍然放在数值区，
+          // 开关本身统一挪到底部（对齐安卓把开关集中在一处的排版）
           valueRow(
             "缓存最短时长",
             DurationText.atLeast(settings.settings.onlinePreloadCacheMinSeconds),
@@ -93,23 +75,38 @@ struct PlayerSettingsView: View {
             enabled: settings.settings.onlinePreloadCacheEnabled
           ) { dialog = .cacheMaxBytes }
 
-          M3ListItem(
-            systemName: nil,
-            title: "仅在 Wi-Fi 下缓存",
-            subtitle: "移动数据下仍照旧只预解析地址，不下载音频文件。"
-          ) {
-            M3Switch(isOn: $settings.settings.onlinePreloadCacheWifiOnly)
-          }
-          .disabled(!settings.settings.onlinePreloadCacheEnabled)
-          .opacity(settings.settings.onlinePreloadCacheEnabled ? 1 : 0.4)
-
-          M3ListItem(
-            systemName: nil,
-            title: "蓝牙上一集/下一集切换章节",
-            subtitle: "开启后，蓝牙与锁屏的上一集/下一集按钮切换到上/下一章；关闭则为快退/快进"
-          ) {
-            M3Switch(isOn: $settings.settings.btSkipChapter)
-          }
+          // 开关项统一放到底部，顺序对齐安卓 PlayerSettings：
+          // 预加载 → 缓存 → Wi-Fi → 蓝牙 → 书架自动刷新；中间用细分隔线分隔。
+          toggleRow(
+            "播放后预加载",
+            "只在播放中按下方的设置预加载后续章节，进播放器不提前请求。本地与 WebDAV 书籍不受影响。",
+            isOn: $settings.settings.onlinePreloadEnabled
+          )
+          rowDivider
+          toggleRow(
+            "预加载时缓存到本地",
+            "预加载时不止解析地址，还把这集音频存进手机：听到时秒开，断网也能听。与「缓存书籍」共用同一份缓存。",
+            isOn: $settings.settings.onlinePreloadCacheEnabled
+          )
+          rowDivider
+          toggleRow(
+            "仅在 Wi-Fi 下缓存",
+            "移动数据下仍照旧只预解析地址，不下载音频文件。",
+            isOn: $settings.settings.onlinePreloadCacheWifiOnly,
+            enabled: settings.settings.onlinePreloadCacheEnabled
+          )
+          rowDivider
+          toggleRow(
+            "蓝牙上一集/下一集切换章节",
+            "开启后，蓝牙与锁屏的上一集/下一集按钮切换到上/下一章；关闭则为快退/快进",
+            isOn: $settings.settings.btSkipChapter
+          )
+          rowDivider
+          toggleRow(
+            "仅在 Wi-Fi 下自动刷新书架",
+            "避免使用移动数据自动刷新 WebDAV 书架",
+            isOn: $settings.settings.autoRefreshWifi
+          )
 
           Spacer().frame(height: 32)
         }
@@ -133,6 +130,28 @@ struct PlayerSettingsView: View {
         )
       }
     }
+  }
+
+  /// 底部开关行：标题 + 副标题 + 右侧开关（禁用时置灰，对齐安卓的联动禁用）
+  private func toggleRow(
+    _ title: String,
+    _ subtitle: String,
+    isOn: Binding<Bool>,
+    enabled: Bool = true
+  ) -> some View {
+    M3ListItem(systemName: nil, title: title, subtitle: subtitle) {
+      M3Switch(isOn: isOn)
+    }
+    .disabled(!enabled)
+    .opacity(enabled ? 1 : 0.4)
+  }
+
+  /// 开关之间的细分隔线（左侧留 16pt 缩进）
+  private var rowDivider: some View {
+    Rectangle()
+      .fill(AppColor.outlineVariant.opacity(0.35))
+      .frame(height: 1)
+      .padding(.leading, 16)
   }
 
   /// 安卓 SeekTimeRow / AutoRewindRow / OnlinePreloadValueRow：标题 + 副标题取值，无图标。

@@ -112,14 +112,6 @@ struct SettingsView: View {
           //   }
           // )
 
-          M3ListItem(
-            systemName: "wifi",
-            title: "仅在 Wi-Fi 下自动刷新书架",
-            subtitle: "避免使用移动数据自动刷新 WebDAV 书架"
-          ) {
-            M3Switch(isOn: $settings.settings.autoRefreshWifi)
-          }
-
           selectionRow(
             title: "主题",
             value: settings.settings.themeMode.title

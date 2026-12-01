@@ -76,32 +76,28 @@ struct PlayerSettingsView: View {
           ) { dialog = .cacheMaxBytes }
 
           // 开关项统一放到底部，顺序对齐安卓 PlayerSettings：
-          // 预加载 → 缓存 → Wi-Fi → 蓝牙 → 书架自动刷新；中间用细分隔线分隔。
+          // 预加载 → 缓存 → Wi-Fi → 蓝牙 → 书架自动刷新（安卓不加分隔线，这里也不加）。
           toggleRow(
-            "播放后预加载",
-            "只在播放中按下方的设置预加载后续章节，进播放器不提前请求。本地与 WebDAV 书籍不受影响。",
+            "播放时自动缓存下一章",
+            "只在播放中按下方的设置缓存后续章节，进播放器不提前请求。本地与 WebDAV 书籍不受影响。",
             isOn: $settings.settings.onlinePreloadEnabled
           )
-          rowDivider
           toggleRow(
             "预加载时缓存到本地",
             "预加载时不止解析地址，还把这集音频存进手机：听到时秒开，断网也能听。与「缓存书籍」共用同一份缓存。",
             isOn: $settings.settings.onlinePreloadCacheEnabled
           )
-          rowDivider
           toggleRow(
-            "仅在 Wi-Fi 下缓存",
-            "移动数据下仍照旧只预解析地址，不下载音频文件。",
+            "仅 Wi-Fi 自动缓存",
+            "移动数据下不自动下载，正常播放不受影响。",
             isOn: $settings.settings.onlinePreloadCacheWifiOnly,
             enabled: settings.settings.onlinePreloadCacheEnabled
           )
-          rowDivider
           toggleRow(
             "蓝牙上一集/下一集切换章节",
             "开启后，蓝牙与锁屏的上一集/下一集按钮切换到上/下一章；关闭则为快退/快进",
             isOn: $settings.settings.btSkipChapter
           )
-          rowDivider
           toggleRow(
             "仅在 Wi-Fi 下自动刷新书架",
             "避免使用移动数据自动刷新 WebDAV 书架",
@@ -144,14 +140,6 @@ struct PlayerSettingsView: View {
     }
     .disabled(!enabled)
     .opacity(enabled ? 1 : 0.4)
-  }
-
-  /// 开关之间的细分隔线（左侧留 16pt 缩进）
-  private var rowDivider: some View {
-    Rectangle()
-      .fill(AppColor.outlineVariant.opacity(0.35))
-      .frame(height: 1)
-      .padding(.leading, 16)
   }
 
   /// 安卓 SeekTimeRow / AutoRewindRow / OnlinePreloadValueRow：标题 + 副标题取值，无图标。

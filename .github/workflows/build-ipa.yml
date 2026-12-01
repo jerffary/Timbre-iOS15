@@ -10,7 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '要附加到的版本号，须与安卓 Release 的 tag 一致（如 3.6.3）。留空 = 只编译、不发布'
+        description: '编译版本号，写进 App 的 MARKETING_VERSION（如 3.7.5）。留空 = 只编译、不发布'
+        required: false
+        default: ''
+      releaseTag:
+        description: '挂到哪个 Release tag（如 3.7.9）。留空 = 与 version 相同'
         required: false
         default: ''
 
@@ -175,9 +179,14 @@ jobs:
         if: steps.ver.outputs.publish == '1'
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.releaseTag }}
         run: |
           set -euo pipefail
           VERSION="${{ steps.ver.outputs.version }}"
+          # 编译版本号（写进 App）与上传目标 Release 可以不同：iOS 的 MARKETING_VERSION
+          # 常常落后于安卓发布号，但两个包要挂在同一个 Release 页面上
+          TAG="${INPUT_RELEASE_TAG:-}"
+          TAG="${TAG:-$VERSION}"
           IPA_NAME="timbre-v${VERSION}-unsigned.ipa"
           HMOS_ASSET="harmony-coming-soon.zip"
           mv Timbre-unsigned.ipa "$IPA_NAME"
@@ -194,16 +203,16 @@ jobs:
           zip -qj "$HMOS_ASSET" hmos-note.txt
           rm -f hmos-note.txt
 
-          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view "v${TAG}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # 安卓已发同名版本：只追加附件，不动 Release 的标题/正文/属性
-            gh release upload "v${VERSION}" "$IPA_NAME" "$HMOS_ASSET" \
+            gh release upload "v${TAG}" "$IPA_NAME" "$HMOS_ASSET" \
               --clobber --repo "$GITHUB_REPOSITORY"
-            echo "已附加到现有 Release v${VERSION}"
+            echo "已附加到现有 Release v${TAG}（iOS ${VERSION}）"
           else
             # 兜底：安卓还没发这个版本时，iOS 自建一个预发布，不抢 Latest
-            gh release create "v${VERSION}" "$IPA_NAME" "$HMOS_ASSET" \
+            gh release create "v${TAG}" "$IPA_NAME" "$HMOS_ASSET" \
               --prerelease \
-              --title "v${VERSION} 验证版（iOS 未签名调试包，禁止下载分发）" \
+              --title "v${TAG} 验证版（iOS 未签名调试包，禁止下载分发）" \
               --notes "安卓端此版本尚未发布，iOS 包先挂在这里；正式版以安卓端 Release 为准。" \
               --repo "$GITHUB_REPOSITORY"
           fi

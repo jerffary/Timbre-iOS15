@@ -33,6 +33,11 @@ struct RootView: View {
         _ = Task.detached(priority: .background) {
           OnlineChapterFileCache.purgeStaleTmpFiles()
         }
+        // 内置书源先就位，后面搜索/发现页才有源可用
+        BundledSources.installIfNeeded(
+          extensions: app.extensions,
+          settings: app.settings
+        )
         // 老库补齐：把 m4b 里的内嵌章节读成 markData
         await app.backfillChapterMarks()
         // 没有 封面 的 WebDAV 书补封面（目录图片 / 内嵌 artwork）

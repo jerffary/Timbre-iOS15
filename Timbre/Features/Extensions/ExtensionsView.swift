@@ -132,6 +132,16 @@ struct ExtensionsView: View {
 
   private var importRows: some View {
     VStack(spacing: 0) {
+      if BundledSources.isAvailable {
+        M3ListItem(
+          title: BundledSources.displayName ?? "内置书源",
+          subtitle: bundledSubtitle,
+          action: { reinstallBundled() }
+        ) {
+          if busy { ProgressView().scaleEffect(0.85) }
+        }
+        .disabled(busy)
+      }
       M3ListItem(
         title: "导入 .jdr 文件",
         subtitle: "从本机选择一个 .jdr 扩展包",
@@ -150,6 +160,24 @@ struct ExtensionsView: View {
         }
       )
       .disabled(busy)
+    }
+  }
+
+  private var bundledSubtitle: String {
+    let version = BundledSources.version ?? ""
+    let count = BundledSources.sourceCount
+    let head = version.isEmpty ? "随应用内置" : "随应用内置 · v\(version)"
+    return "\(head) · \(count) 个源\n点一下可重新安装（不会丢书架）"
+  }
+
+  /// 内置源被用户卸载后想找回来，不必再去找文件
+  private func reinstallBundled() {
+    guard !busy else { return }
+    do {
+      let installed = try BundledSources.reinstall(extensions: extensions, settings: app.settings)
+      showToast("已重装 \(installed.name) v\(installed.version)")
+    } catch {
+      showError(error.localizedDescription)
     }
   }
 

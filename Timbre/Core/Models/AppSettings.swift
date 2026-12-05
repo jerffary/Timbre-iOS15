@@ -147,6 +147,14 @@ struct AppSettings: Codable, Equatable {
   /// 所以默认开着，由 `TLSPolicy` 在 URLSession 层接管挑战。
   var trustAllCertificates: Bool = true
 
+  // MARK: 内置书源
+
+  /// 最近一次自动装上的内置书源版本。
+  ///
+  /// 只用来判断「随包版本比这个新才装」：用户自己卸载内置源之后，
+  /// 版本没变就不该每次启动又偷偷装回去。
+  var bundledSourcesVersion: String = ""
+
   init() {}
 
   private enum CodingKeys: String, CodingKey {
@@ -161,6 +169,7 @@ struct AppSettings: Codable, Equatable {
     case webdavCacheMaxBytes, webdavPrefetchMode, webdavPrefetchOnMetered
     case webdavImportParallelism, webdavFilenameOnlyImport
     case trustAllCertificates
+    case bundledSourcesVersion
   }
 
   init(from decoder: Decoder) throws {
@@ -212,6 +221,8 @@ struct AppSettings: Codable, Equatable {
       try c.decodeIfPresent(Bool.self, forKey: .webdavFilenameOnlyImport) ?? true
     trustAllCertificates =
       try c.decodeIfPresent(Bool.self, forKey: .trustAllCertificates) ?? true
+    bundledSourcesVersion =
+      try c.decodeIfPresent(String.self, forKey: .bundledSourcesVersion) ?? ""
   }
 }
 

@@ -32,13 +32,18 @@ targets:
       - path: Timbre
         excludes:
           - "Resources/Info.plist"
+          # 内置书源要显式声明成 resource，否则 XcodeGen 遇到自定义扩展名
+          # 可能不给它建 copy 阶段，装到手机上就「内置源不见了」
+          - "Resources/Timbre-sources-1.8.0.jdr"
+      - path: Timbre/Resources/Timbre-sources-1.8.0.jdr
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Timbre
         PRODUCT_BUNDLE_IDENTIFIER: com.timbre.ios
         INFOPLIST_FILE: Support/Info.plist
-        MARKETING_VERSION: "3.7.5"
-        CURRENT_PROJECT_VERSION: "21"
+        MARKETING_VERSION: "3.7.7"
+        CURRENT_PROJECT_VERSION: "22"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

@@ -387,8 +387,8 @@ struct WebDavBackupView: View {
     }
     .padding(.horizontal, 24)
     .padding(.bottom, 20)
-    .presentationDetents([.medium, .large])
-    .presentationDragIndicator(.visible)
+    .timbreSheetDetents([.medium, .large])
+    .timbreDragIndicator()
   }
 
   // MARK: - 恢复选择
@@ -460,8 +460,8 @@ struct WebDavBackupView: View {
     }
     .padding(.horizontal, 24)
     .padding(.bottom, 20)
-    .presentationDetents([.medium, .large])
-    .presentationDragIndicator(.visible)
+    .timbreSheetDetents([.medium, .large])
+    .timbreDragIndicator()
   }
 
   private static func dateText(_ timestamp: TimeInterval) -> String {

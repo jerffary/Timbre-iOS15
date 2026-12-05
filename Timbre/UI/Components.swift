@@ -317,7 +317,7 @@ extension View {
   {
     sheet(isPresented: isPresented) {
       content()
-        .presentationDragIndicator(.visible)
+        .timbreDragIndicator()
     }
   }
 }

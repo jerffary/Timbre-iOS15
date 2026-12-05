@@ -126,7 +126,7 @@ struct ChapterSheet: View {
         if highlightedItemIndex == value { highlightedItemIndex = nil }
       }
     }
-    .presentationDetents([.large])
+    .timbreSheetDetents([.large])
   }
 
   private func rebuild(proxy: ScrollViewProxy) {
@@ -313,7 +313,7 @@ struct SleepSheet: View {
 
       Color.clear.frame(height: 32)
     }
-    .presentationDetents([.height(470)])
+    .timbreSheetDetents([.height(470)])
   }
 }
 
@@ -608,7 +608,7 @@ struct BookmarksView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .timbreClearScrollBackground()
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

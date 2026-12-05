@@ -305,8 +305,8 @@ struct ShelfView: View {
           apply(category: category, to: book)
         }
       )
-      .presentationDragIndicator(.visible)
-      .presentationDetents([.height(BookActionsSheet.sheetHeight(for: book))])
+      .timbreDragIndicator()
+      .timbreSheetDetents([.height(BookActionsSheet.sheetHeight(for: book))])
     }
     .fullScreenCover(item: $coverTarget) { book in
       CoverFlowView(
@@ -570,7 +570,7 @@ struct ShelfView: View {
             .padding(.bottom, 96)
           }
         }
-        .scrollIndicators(.hidden)
+        .timbreHideScrollIndicators()
       }
     }
   }

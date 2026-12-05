@@ -42,45 +42,6 @@ struct RootView: View {
           webdav: app.webdav,
           settings: app.settings.settings
         )
-        // 公告与更新：与安卓 main 同源（announcement.txt / update.json），
-        // 启动 10 秒后再查 —— 书架先出来，检查是最不重要的事（对齐安卓 CHECK_DELAY_MS）
-        try? await Task.sleep(nanoseconds: 10_000_000_000)
-        await app.checkRemoteNotices()
-      }
-      // 公告 / 更新：main 的 announcement.txt 与 update.json 写啥就弹啥。
-      //
-      // 不用系统 `.alert`：它的 message 字号固定 13pt、还是次级灰，公告十几行压下来
-      // 就是一片看不清的小字（用户反馈「下面字体显示不清楚，看不见」）。
-      // 换成自绘的 M3ReadingDialog：正文 16pt 主文字色、行距放开、太长可滚动。
-      //
-      // 两个共用这一层 overlay，排队是天然的：公告优先，用户关掉之后更新才出现。
-      // （之前同一条视图链挂两个 `.alert`，后声明的会把公告静默顶掉。）
-      .overlay {
-        if let text = app.announcementText {
-          M3ReadingDialog(
-            title: "公告",
-            message: text,
-            actions: [
-              M3ReadingDialog.DialogAction(title: "不再提示") { app.neverShowAnnouncement() },
-              M3ReadingDialog.DialogAction(title: "知道了", emphasized: true) {
-                app.acknowledgeAnnouncement()
-              },
-            ],
-            onDismiss: { app.acknowledgeAnnouncement() }
-          )
-        } else if let notice = app.updateNotice {
-          M3ReadingDialog(
-            title: "发现新版本 \(notice.versionName)",
-            message: notice.releaseNotes ?? "打开发布页查看更新内容",
-            actions: [
-              M3ReadingDialog.DialogAction(title: "取消") { app.dismissUpdateNotice() },
-              M3ReadingDialog.DialogAction(title: "去更新", emphasized: true) {
-                app.openUpdatePage()
-              },
-            ],
-            onDismiss: { app.dismissUpdateNotice() }
-          )
-        }
       }
       .onChange(of: scenePhase) { phase in
         // 前后台边界记一条：排查「锁屏能不能继续缓存」时靠它对齐日志时间轴

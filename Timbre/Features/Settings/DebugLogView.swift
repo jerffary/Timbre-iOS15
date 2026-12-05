@@ -6,6 +6,7 @@ struct DebugLogView: View {
 
   @State private var text = ""
   @State private var exportURL: URL?
+  @State private var shareItem: ShareItem?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -22,6 +23,9 @@ struct DebugLogView: View {
     }
     .background(AppColor.background.ignoresSafeArea())
     .onAppear(perform: reload)
+    .sheet(item: $shareItem) { item in
+      ActivityView(items: [item.url])
+    }
   }
 
   private var topBar: some View {
@@ -32,11 +36,18 @@ struct DebugLogView: View {
         .foregroundColor(AppColor.onSurface)
       Spacer(minLength: 0)
       if let exportURL {
-        ShareLink(item: exportURL) {
-          Image(systemName: "square.and.arrow.up")
-            .font(.system(size: 22))
-            .foregroundColor(AppColor.onSurfaceVariant)
-            .frame(width: 48, height: 48)
+        // ShareLink 是 iOS 16 才有的；iOS 15 用 UIActivityViewController 顶上
+        if #available(iOS 16.0, *) {
+          ShareLink(item: exportURL) {
+            Image(systemName: "square.and.arrow.up")
+              .font(.system(size: 22))
+              .foregroundColor(AppColor.onSurfaceVariant)
+              .frame(width: 48, height: 48)
+          }
+        } else {
+          IconButton48(systemName: "square.and.arrow.up", label: "导出") {
+            shareItem = ShareItem(url: exportURL)
+          }
         }
       }
       IconButton48(systemName: "trash", label: "清空") {

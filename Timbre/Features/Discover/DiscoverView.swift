@@ -229,7 +229,7 @@ struct DiscoverView: View {
           }
           .padding(.bottom, 96)
         }
-        .scrollIndicators(.hidden)
+        .timbreHideScrollIndicators()
         .onChange(of: scrollToken) { _ in
           proxy.scrollTo(Self.topAnchor, anchor: .top)
         }

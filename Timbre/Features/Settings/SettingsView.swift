@@ -308,7 +308,7 @@ struct SettingsView: View {
       .padding(.horizontal, 8)
       .padding(.bottom, 8)
     }
-    .presentationDetents([.height(360)])
+    .timbreSheetDetents([.height(360)])
     .background(AppColor.surfaceContainerHigh.ignoresSafeArea())
   }
 
@@ -363,7 +363,7 @@ struct SettingsView: View {
       }
     }
     .padding(24)
-    .presentationDetents([.height(320)])
+    .timbreSheetDetents([.height(320)])
     .background(AppColor.surfaceContainerHigh.ignoresSafeArea())
   }
 

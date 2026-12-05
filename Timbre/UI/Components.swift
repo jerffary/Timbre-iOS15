@@ -370,6 +370,13 @@ struct MarqueeText: UIViewRepresentable {
   }
 
   /// 不自带理想宽度：宽度由外部 `.frame(...)` 决定（书名比屏幕宽时也要能截住）
+  ///
+  /// `ProposedViewSize` 与这个 `sizeThatFits(_:uiView:context:)` 重载都是 iOS 16 才有的。
+  /// 标成 iOS 16+ 后，iOS 15 上这件事退回 UIViewRepresentable 的默认实现：
+  /// `MarqueeLabelView.intrinsicContentSize` 的宽度本来就是
+  /// `UIView.noIntrinsicMetric`（等于"别用我的宽度"），高度按字体行高报，
+  /// 和这里手写的行为一致，所以 iOS 15 上不会出现宽度被撑开的问题。
+  @available(iOS 16.0, *)
   func sizeThatFits(
     _ proposal: ProposedViewSize,
     uiView: MarqueeLabelView,

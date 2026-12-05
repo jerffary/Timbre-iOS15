@@ -143,6 +143,14 @@ struct SettingsView: View {
           autoSleepTimerCard
 
           M3ListItem(
+            systemName: "lock.shield",
+            title: "信任所有证书",
+            subtitle: "音频服务器证书异常时保持开启，可解决「此服务器的证书无效」"
+          ) {
+            M3Switch(isOn: $settings.settings.trustAllCertificates)
+          }
+
+          M3ListItem(
             imageName: "GitHubMark",
             title: "开源项目",
             action: {

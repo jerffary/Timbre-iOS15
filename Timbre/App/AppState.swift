@@ -217,7 +217,7 @@ final class AppState: ObservableObject {
     do {
       var request = URLRequest(url: url)
       request.timeoutInterval = 30
-      let (payload, response) = try await URLSession.shared.data(for: request)
+      let (payload, response) = try await TLSPolicy.session.data(for: request)
       if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
         throw ExtensionInstallError.downloadFailed("HTTP \(http.statusCode)")
       }
@@ -260,7 +260,7 @@ final class AppState: ObservableObject {
   func cacheCover(bookId: String, remote: String?) {
     guard let remote, let url = URL(string: remote), remote.hasPrefix("http") else { return }
     Task {
-      guard let (data, _) = try? await URLSession.shared.data(from: url), !data.isEmpty else {
+      guard let (data, _) = try? await TLSPolicy.session.data(from: url), !data.isEmpty else {
         return
       }
       let name = "\(bookId).jpg"

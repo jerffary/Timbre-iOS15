@@ -85,6 +85,12 @@ final class PlaybackEngine: NSObject, ObservableObject {
   }
   /// 就绪看门狗：数据在流进来但 item 迟迟不变 ready，说明容器声明对不上，换下一级
   private var readyWatchdog: Timer?
+  /// 这一轮播放里已经撞过证书错误。
+  ///
+  /// 一旦撞过就再也不能走「裸 AVURLAsset / 原生补头」这两档 —— 它们的取流由系统发起，
+  /// 我们挂的 URLSession delegate 收不到挑战回调，换成它们只会再撞一次 -1202。
+  /// 代理和整集下载这两条路都过我们自己的会话，能接管证书。
+  private var certFailureSeen = false
   /// 已经喂给播放器多少字节（判断「慢」还是「解不了」）
   private var lastBufferedBytes: Int64 = 0
   /// 播放器状态变化（等待原因 / 是否卡顿）
@@ -293,6 +299,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
     // 换书 / 换章：取流策略阶梯与重试计数都归零
     self.streamStage = 0
     self.proxyVariant = 0
+    self.certFailureSeen = false
     if autoplay {
       load(book: book, chapter: book.chapters[index], resume: resume)
     } else if !sameTarget {
@@ -715,6 +722,7 @@ final class PlaybackEngine: NSObject, ObservableObject {
       streamStage = 0
       proxyVariant = 0
       lastResolved = nil
+      certFailureSeen = false
     }
 
     if book.kind == .local {
@@ -968,7 +976,9 @@ final class PlaybackEngine: NSObject, ObservableObject {
   private func makeAsset(url: URL, headers: [String: String], tag: String) -> AVURLAsset {
     // 第 4 级：怀疑是我们这层代理喂字节的方式让播放器解不动，退回系统自带补头。
     // 缺点是 AVFoundation 补发的子请求不一定继承这些头，所以只放在最后一档试。
-    if streamStage >= 3, !headers.isEmpty {
+    // 裸原生路径拿不到 URLSession 的证书挑战回调，撞上自签名证书就是 -1202，
+    // 所以这一档之前已经踩过证书错误时必须跳过。
+    if streamStage >= 3, !headers.isEmpty, !certFailureSeen {
       DLog(
         "player",
         "\(tag) 原生补头 \(url.host ?? "-")\(url.path) 头=\(headers.keys.sorted())"
@@ -980,7 +990,8 @@ final class PlaybackEngine: NSObject, ObservableObject {
       )
     }
 
-    let needsProxy = !headers.isEmpty || url.pathExtension.lowercased() == "m4s"
+    let needsProxy =
+      !headers.isEmpty || url.pathExtension.lowercased() == "m4s" || certFailureSeen
     guard needsProxy else {
       DLog("player", "\(tag) 直连 \(url.host ?? "-")\(url.path) (无头，原生路径)")
       return AVURLAsset(url: url)
@@ -1450,7 +1461,10 @@ final class PlaybackEngine: NSObject, ObservableObject {
       guard let self else { return }
       let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
       DLog("player", "✗ 播放中断 \(error?.localizedDescription ?? "未知错误")")
-      self.fail("播放失败：\(error?.localizedDescription ?? "未知错误")")
+      if Self.isCertificateError(error.map { $0 as NSError }) {
+        self.certFailureSeen = true
+      }
+      self.fail(Self.describe(error.map { $0 as NSError }))
     }
 
     // item.status 变 .failed 时不会发任何通知，只能 KVO。
@@ -1486,6 +1500,26 @@ final class PlaybackEngine: NSObject, ObservableObject {
           // 别拿旧章的失败打断正在播的新章
           guard let self, self.loadToken == observedToken else { return }
           self.readyWatchdog?.invalidate()
+
+          // 证书问题：AVFoundation 常把 -1202 包在 -11800 里，得往下刨一层。
+          // 记住之后，所有「系统自己发起的取流」档位（裸 AVURLAsset / 原生补头）
+          // 都不再走，因为它们绕开了我们的会话，接管不了证书。
+          if Self.isCertificateError(error) {
+            self.certFailureSeen = true
+            // 证书过不了就别在两级代理之间空转了：直接把阶梯推到整集下载，
+            // 那条路和代理一样走我们自己的会话（能接管证书），而且只发一次请求。
+            if self.streamStage < 2 {
+              self.streamStage = 1
+              DLog("player", "⚠️ 证书不被信任，跳到整集下载（走我们自己的会话）")
+              if self.escalateStreamStage(reason: "证书不被信任") { return }
+            }
+            self.fail(
+              "播放失败：音频服务器的证书不被系统信任。"
+                + "到「设置 → 信任所有证书」确认开关已打开后重试"
+            )
+            return
+          }
+
           // 认不出容器时先换一种取流方式重试，别直接弹错误
           if error?.code == -11828 {
             // 本地缓存文件解不开：不是取流方式的问题，是缓存坏了。
@@ -1612,6 +1646,30 @@ final class PlaybackEngine: NSObject, ObservableObject {
     DLog("preload", "记录预加载探测时长 \(Int(seconds))s \(chapterId)")
   }
 
+  /// 是不是证书类错误。
+  ///
+  /// AVFoundation 很少直接抛 -1202：通常包成 `AVFoundationErrorDomain -11800`，
+  /// 真正的 `NSURLErrorServerCertificateUntrusted` 在 `NSUnderlyingErrorKey` 里。
+  /// 所以要顺着 underlying error 往下刨。
+  private static func isCertificateError(_ error: NSError?) -> Bool {
+    // 只认 TLS / 证书链那一族：
+    //   -1200 SecureConnectionFailed、-1201 HasBadDate、-1202 Untrusted、
+    //   -1203 HasUnknownRoot、-1204 NotYetValid。
+    // -1205/-1206 是「服务器要客户端证书」，信任所有证书也解决不了，不算在内；
+    // -1003/-1006 是域名解析，更不能当成证书问题去跳档。
+    // 之所以要顺着 underlying error 刨：AVFoundation 常把 -1202 包进 -11800 里。
+    var current = error
+    var depth = 0
+    while let node = current, depth < 6 {
+      if node.domain == NSURLErrorDomain, (-1204...(-1200)).contains(node.code) {
+        return true
+      }
+      current = node.userInfo[NSUnderlyingErrorKey] as? NSError
+      depth += 1
+    }
+    return false
+  }
+
   /// 把 AVFoundation 的错误翻成听得懂的话
   private static func describe(_ error: NSError?) -> String {
     guard let error else { return "播放失败：未知错误" }
@@ -1625,6 +1683,8 @@ final class PlaybackEngine: NSObject, ObservableObject {
       return "播放失败：音频文件不存在"
     case -1005:
       return "播放失败：网络连接中断"
+    case -1200, -1201, -1202, -1203, -1204:
+      return "播放失败：音频服务器的证书不被系统信任。到「设置 → 信任所有证书」打开后重试"
     default:
       return "播放失败：\(error.localizedDescription)"
     }

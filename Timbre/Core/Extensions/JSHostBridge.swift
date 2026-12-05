@@ -191,6 +191,7 @@ enum HTTPBridge {
       completionHandler(.useCredential, URLCredential(trust: trust))
     }
   }
+  // 全局「信任所有证书」开着时统一走 TLSPolicy 的代理；关着时仍尊重 `.jdr` 自带的 allowInsecure。
 
   static func request(method: String, url: String, optionsJSON: String, allowInsecure: Bool) -> String {
     let options = (try? JSONSerialization.jsonObject(with: Data(optionsJSON.utf8)))
@@ -242,7 +243,16 @@ enum HTTPBridge {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = request.timeoutInterval
     configuration.timeoutIntervalForResource = max(10, request.timeoutInterval * 2)
-    let delegate = allowInsecure ? InsecureDelegate() : nil
+    // `.jdr` 里的 allowInsecure 是脚本自带的；全局 TLS 策略开着的时候一律接管证书挑战，
+    // 免得同一台机器上「书源能连、音频连不上」这种割裂。两个都没开才用系统严格校验。
+    let delegate: URLSessionDelegate?
+    if TLSPolicy.trustAllCertificates {
+      delegate = TrustAllChallengeDelegate()
+    } else if allowInsecure {
+      delegate = InsecureDelegate()
+    } else {
+      delegate = nil
+    }
     let session = URLSession(
       configuration: configuration,
       delegate: delegate,

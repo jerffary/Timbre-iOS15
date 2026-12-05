@@ -174,7 +174,9 @@ final class HeaderProxyLoader: NSObject, AVAssetResourceLoaderDelegate {
     return true
   }
 
-  /// 返回 false = 交回系统默认处理证书挑战（自签名 NAS 由 Info.plist 的 ATS 兜底）
+  /// 返回 false = 这个请求交回系统默认处理（这里本来也没有挑战要处理）。
+  /// 真正的证书挑战发生在下面那条 `session` 上，由 `ProxySessionDelegate` 的
+  /// `didReceive challenge` 接管 —— ATS 只能放行明文 HTTP，管不了证书链不合法。
   func resourceLoader(
     _ resourceLoader: AVAssetResourceLoader,
     shouldWaitForResponseTo authenticationChallenge: URLAuthenticationChallenge
@@ -442,5 +444,25 @@ private final class ProxySessionDelegate: NSObject, URLSessionDataDelegate {
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     owner?.handleCompletion(task, error: error)
+  }
+
+  /// 证书挑战：直链挂在自签名 / 过期证书的服务器上时，不接管就是 -1202。
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if TLSPolicy.trustCompletion(challenge, completionHandler) { return }
+    completionHandler(.performDefaultHandling, nil)
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if TLSPolicy.trustCompletion(challenge, completionHandler) { return }
+    completionHandler(.performDefaultHandling, nil)
   }
 }

@@ -138,6 +138,15 @@ struct AppSettings: Codable, Equatable {
   /// 关：导入后逐章探测时长（进度可在书架看到），适合章节数不多的书。
   var webdavFilenameOnlyImport: Bool = true
 
+  // MARK: 网络（源站证书）
+
+  /// 信任所有 HTTPS 证书。
+  ///
+  /// 有声直链常挂在自签名 / 过期 / 域名不匹配的服务器上，系统会抛 -1202
+  /// （「此服务器的证书无效」）。ATS 只管明文 HTTP，兜不住证书链，
+  /// 所以默认开着，由 `TLSPolicy` 在 URLSession 层接管挑战。
+  var trustAllCertificates: Bool = true
+
   init() {}
 
   private enum CodingKeys: String, CodingKey {
@@ -151,6 +160,7 @@ struct AppSettings: Codable, Equatable {
     case autoSleepEnabled, autoSleepStartMinute, autoSleepEndMinute
     case webdavCacheMaxBytes, webdavPrefetchMode, webdavPrefetchOnMetered
     case webdavImportParallelism, webdavFilenameOnlyImport
+    case trustAllCertificates
   }
 
   init(from decoder: Decoder) throws {
@@ -200,6 +210,8 @@ struct AppSettings: Codable, Equatable {
       try c.decodeIfPresent(Int.self, forKey: .webdavImportParallelism) ?? 1
     webdavFilenameOnlyImport =
       try c.decodeIfPresent(Bool.self, forKey: .webdavFilenameOnlyImport) ?? true
+    trustAllCertificates =
+      try c.decodeIfPresent(Bool.self, forKey: .trustAllCertificates) ?? true
   }
 }
 

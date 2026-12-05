@@ -209,7 +209,7 @@ final class WebDavPrefetcher {
     request.timeoutInterval = 60
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     do {
-      let (data, response) = try await URLSession.shared.data(for: request)
+      let (data, response) = try await TLSPolicy.session.data(for: request)
       guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
         !data.isEmpty
       else { return false }

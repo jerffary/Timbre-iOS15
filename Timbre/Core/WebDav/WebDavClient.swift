@@ -145,7 +145,10 @@ enum WebDavClient {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = timeout
     configuration.timeoutIntervalForResource = timeout * 2
-    let delegate = server.trustAllCertificates ? TrustAllDelegate() : nil
+    let delegate: URLSessionDelegate? =
+      server.trustAllCertificates
+      ? TrustAllDelegate()
+      : (TLSPolicy.trustAllCertificates ? TrustAllChallengeDelegate() : nil)
     let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     defer { session.finishTasksAndInvalidate() }
 
@@ -216,7 +219,10 @@ enum WebDavClient {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = timeout
     configuration.timeoutIntervalForResource = timeout * 2
-    let delegate = server.trustAllCertificates ? TrustAllDelegate() : nil
+    let delegate: URLSessionDelegate? =
+      server.trustAllCertificates
+      ? TrustAllDelegate()
+      : (TLSPolicy.trustAllCertificates ? TrustAllChallengeDelegate() : nil)
     let session = URLSession(
       configuration: configuration,
       delegate: delegate,
@@ -250,10 +256,26 @@ enum WebDavClient {
   }
 }
 
-/// 自签名证书：仅在用户显式勾选时使用
-private final class TrustAllDelegate: NSObject, URLSessionDelegate {
+/// 自签名证书：仅在用户显式勾选时使用。
+///
+/// 两级都要实现：`data(for:)` 走会话级，流式 `bytes(for:)`（预取、下载）的挑战
+/// 默认走 task 级 —— 只写会话级那一份的话，勾了「信任所有证书」照样 -1202。
+private final class TrustAllDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    guard let trust = challenge.protectionSpace.serverTrust else {
+      completionHandler(.performDefaultHandling, nil)
+      return
+    }
+    completionHandler(.useCredential, URLCredential(trust: trust))
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
     didReceive challenge: URLAuthenticationChallenge,
     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
   ) {

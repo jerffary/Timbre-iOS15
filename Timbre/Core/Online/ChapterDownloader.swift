@@ -136,6 +136,26 @@ final class ChapterDownloader: NSObject, URLSessionDataDelegate {
 
   // MARK: - URLSessionDataDelegate
 
+  /// 证书挑战：整集下载兜底同样会撞上自签名 / 过期证书的源。
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if TLSPolicy.trustCompletion(challenge, completionHandler) { return }
+    completionHandler(.performDefaultHandling, nil)
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if TLSPolicy.trustCompletion(challenge, completionHandler) { return }
+    completionHandler(.performDefaultHandling, nil)
+  }
+
   func urlSession(
     _ session: URLSession,
     dataTask: URLSessionDataTask,

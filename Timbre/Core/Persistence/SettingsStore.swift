@@ -3,7 +3,10 @@ import Foundation
 
 final class SettingsStore: ObservableObject {
   @Published var settings: AppSettings {
-    didSet { persist() }
+    didSet {
+      TLSPolicy.trustAllCertificates = settings.trustAllCertificates
+      persist()
+    }
   }
 
   init() {
@@ -14,6 +17,8 @@ final class SettingsStore: ObservableObject {
     } else {
       settings = AppSettings()
     }
+    // 启动即生效：网络层第一次发请求之前就得知道要不要接管证书挑战
+    TLSPolicy.trustAllCertificates = settings.trustAllCertificates
   }
 
   private func persist() {
